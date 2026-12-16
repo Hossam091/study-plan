@@ -427,7 +427,6 @@
     <div class="code-actions">
       <button class="btn btn-quiet" id="importBtn" type="button">استورد كود</button>
       <button class="btn btn-quiet" id="resetBtn" type="button">ابدأ من الأول</button>
-      <button class="btn btn-quiet" id="syncBtn" type="button" hidden>شغّل التزامن على الجهاز ده</button>
     </div>
     <p class="fine" id="syncLine">متزامن بين أجهزتك لوحدها.</p>
     <p class="fine" id="storageNote" hidden>المتصفح ده مش بيسمح بالحفظ التلقائي، فاحتفظ بالكود ده لو هتقفل الصفحة.</p>
@@ -504,7 +503,7 @@ const DAYS = [
   /* ---- sync: a small Apps Script store, one room per device group ---- */
   var SYNC_URL = 'https://script.google.com/macros/s/AKfycby-RnQ0rV22HH7dttgxRP9sBUn8qP9kcVA0afnHILyFe7-Zhic3cqlJJkFZgvnllIeM/exec';
   var ROOM_KEY = 'sp2.room';
-  var ROOM_MAIN = 'o8ovm2i1pdeq29zzl3qj';
+  var ROOM_RE = /^[a-z0-9]{8,40}$/;
   var POLL_MS = 20000;
 
   function ar(n) { return String(n).replace(/[0-9]/g, function (d) { return AR[+d]; }); }
@@ -632,14 +631,11 @@ const DAYS = [
 
   function syncNote(ok) {
     var line = document.getElementById('syncLine');
-    var btn = document.getElementById('syncBtn');
     if (!line) return;
     if (!syncRoom) {
-      line.textContent = 'التزامن مقفول على الجهاز ده. لو ده جهازك، دوس مرة واحدة وهيفضل شغال.';
-      if (btn) btn.hidden = false;
+      line.textContent = 'التزامن مقفول على الجهاز ده. تقدمك هنا محفوظ لوحده.';
       return;
     }
-    if (btn) btn.hidden = true;
     line.textContent = ok === false
       ? 'مش قادر أوصل للسيرفر دلوقتي. تقدمك محفوظ على الجهاز، وهيتزامن أول ما النت يرجع.'
       : 'متزامن بين أجهزتك لوحدها.';
@@ -673,16 +669,6 @@ const DAYS = [
         })
         .catch(function () { syncNote(false); });
     }, 350);
-  }
-
-  function startSync() {
-    if (!syncRoom) {
-      syncRoom = ROOM_MAIN;
-      saveRoom(syncRoom);
-    }
-    syncNote(null);
-    pull();
-    push();
   }
 
   /* ---- dates ---- */
@@ -884,12 +870,6 @@ const DAYS = [
   sheetClose.addEventListener('click', closeSheet);
   document.getElementById('importBtn').addEventListener('click', function () { openSheet('import'); });
 
-  var syncBtn = document.getElementById('syncBtn');
-  if (syncBtn) syncBtn.addEventListener('click', function () {
-    startSync();
-    toast('التزامن اتفعّل على الجهاز ده');
-  });
-
   var resetBtn = document.getElementById('resetBtn');
   var resetTimer = null;
   resetBtn.addEventListener('click', function () {
@@ -951,15 +931,12 @@ const DAYS = [
   } catch (e) {}
 
   if (hashRoom) {
+    /* one-time pairing link: room lives in the #fragment, is kept on this device, then leaves the URL */
     syncRoom = hashRoom;
     saveRoom(syncRoom);
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-  } else if (saved.room && /^[a-z0-9]{8,40}$/.test(saved.room)) {
+  } else if (saved.room && ROOM_RE.test(saved.room)) {
     syncRoom = saved.room;
-  } else if (saved.legacy) {
-    /* this device already used the old local-only page: it is one of his */
-    syncRoom = ROOM_MAIN;
-    saveRoom(syncRoom);
   }
 
   buildExams();
@@ -978,3 +955,4 @@ const DAYS = [
 </script>
 </body>
 </html>
+
