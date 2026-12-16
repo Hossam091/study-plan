@@ -291,6 +291,7 @@
   .btn-quiet { background: #fff; color: var(--ink); border: 1px solid var(--line); }
   .btn-block { display: block; width: 100%; }
   .code-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn[hidden] { display: none; }
   .fine { font-size: 11.5px; line-height: 1.7; color: var(--ink-3); margin-top: 10px; }
 
   .foot { margin: 26px 4px 0; font-size: 11.5px; line-height: 1.8; color: var(--ink-3); }
@@ -398,7 +399,7 @@
   <section class="hero">
     <p class="kicker">من ١٦ ديسمبر لـ ١٧ يناير · ٣٣ يوم</p>
     <h1>خطة المذاكرة</h1>
-    <p class="lede">٣ محاضرات في اليوم، بترتيب الامتحانات: المادة اللي امتحانها قرّب تاخد الأولوية، واليوم اللي قبل كل امتحان مراجعة للمادة دي بس. علّم على اليوم اللي خلصته، والتقدم بيتحفظ على الجهاز ده لوحده.</p>
+    <p class="lede">٣ محاضرات في اليوم، بترتيب الامتحانات: المادة اللي امتحانها قرّب تاخد الأولوية، واليوم اللي قبل كل امتحان مراجعة للمادة دي بس. علّم على اليوم اللي خلصته، والتقدم بيتزامن لوحده بين أجهزتك.</p>
     <div class="stats">
       <div class="stat"><span class="stat-num" id="statDone">٠</span><span class="stat-label">يوم خلصت</span></div>
       <div class="stat"><span class="stat-num" id="statLeft">٣٣</span><span class="stat-label">يوم فاضل</span></div>
@@ -418,7 +419,7 @@
 
   <section class="code-card">
     <h2 class="code-title">كود التقدم</h2>
-    <p class="code-hint">الكود ده فيه تقدمك كله. انسخه واحفظه، أو الصقه في جهاز تاني عشان تكمّل من نفس المكان.</p>
+    <p class="code-hint">نسخة من تقدمك كله. التزامن شغال لوحده بين أجهزتك، والكود ده احتياطي لو النت قطع أو لو حبيت تفتح تقدمك على جهاز تاني.</p>
     <div class="code-box">
       <code class="code-val" id="codeVal">—</code>
       <button class="btn btn-primary" id="copyBtn" type="button">انسخ</button>
@@ -426,11 +427,13 @@
     <div class="code-actions">
       <button class="btn btn-quiet" id="importBtn" type="button">استورد كود</button>
       <button class="btn btn-quiet" id="resetBtn" type="button">ابدأ من الأول</button>
+      <button class="btn btn-quiet" id="syncBtn" type="button" hidden>شغّل التزامن على الجهاز ده</button>
     </div>
+    <p class="fine" id="syncLine">متزامن بين أجهزتك لوحدها.</p>
     <p class="fine" id="storageNote" hidden>المتصفح ده مش بيسمح بالحفظ التلقائي، فاحتفظ بالكود ده لو هتقفل الصفحة.</p>
   </section>
 
-  <p class="foot">الجدول مبني على خطة المذاكرة من ١٦ ديسمبر ٢٠٢٦ لـ ١٧ يناير ٢٠٢٧. علّم على اليوم اللي خلصته، والكود هو اللي بينقلك بين الأجهزة.</p>
+  <p class="foot">الجدول مبني على خطة المذاكرة من ١٦ ديسمبر ٢٠٢٦ لـ ١٧ يناير ٢٠٢٧. علّم على اليوم اللي خلصته، والتقدم بيتزامن لوحده بين أجهزتك.</p>
 </main>
 
 <div class="overlay" id="overlay" hidden>
@@ -498,12 +501,18 @@ const DAYS = [
   var TOTAL = DAYS.length;
   var TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg>';
 
+  /* ---- sync: a small Apps Script store, one room per device group ---- */
+  var SYNC_URL = 'https://script.google.com/macros/s/AKfycby-RnQ0rV22HH7dttgxRP9sBUn8qP9kcVA0afnHILyFe7-Zhic3cqlJJkFZgvnllIeM/exec';
+  var ROOM_KEY = 'sp2.room';
+  var ROOM_MAIN = 'o8ovm2i1pdeq29zzl3qj';
+  var POLL_MS = 20000;
+
   function ar(n) { return String(n).replace(/[0-9]/g, function (d) { return AR[+d]; }); }
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  /* ---- code: 7 bytes = version + 33-bit mask + crc8, base64url ---- */
+  /* ---- code: 7 bytes = version + 33-bit mask + crc8, base32 ---- */
   function crc8(bytes) {
     var c = 0;
     for (var i = 0; i < bytes.length; i++) {
@@ -512,7 +521,6 @@ const DAYS = [
     }
     return c;
   }
-  /* base32 (A-Z 2-7): uppercase only, so a code survives being retyped by hand */
   var B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   function toB32(bytes) {
     var bits = 0, val = 0, out = '';
@@ -559,26 +567,122 @@ const DAYS = [
     return { done: done };
   }
 
-  /* ---- state ---- */
-  var state = { done: [] };
+  /* ---- state: m[id] = { s: 1|0, t: ms }. newest t wins when two devices disagree ---- */
+  var state = { m: {} };
   var storageOk = true;
+  var syncRoom = null;
+  var pulling = false;
+  var pushTimer = null;
 
-  function load() {
+  function doneIds() {
+    return ORDER.filter(function (id) { return state.m[id] && state.m[id].s; });
+  }
+  function hasProgress() {
+    for (var i = 0; i < ORDER.length; i++) if (state.m[ORDER[i]] && state.m[ORDER[i]].s) return true;
+    return false;
+  }
+  function loadLocal() {
+    var out = { m: {}, room: null, legacy: false };
     try {
       var raw = localStorage.getItem(KEY);
-      if (!raw) return null;
-      var s = JSON.parse(raw);
-      if (!s || s.v !== VERSION || !Array.isArray(s.done)) return null;
-      return s.done.filter(function (id) { return ORDER.indexOf(id) >= 0; });
-    } catch (e) { return null; }
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && s.m && typeof s.m === 'object') {
+          ORDER.forEach(function (id) {
+            var e = s.m[id];
+            if (e && typeof e === 'object') out.m[id] = { s: e.s ? 1 : 0, t: Number(e.t) || 0 };
+          });
+        } else if (s && Array.isArray(s.done)) {
+          out.legacy = true;
+          s.done.forEach(function (id) { if (ORDER.indexOf(id) >= 0) out.m[id] = { s: 1, t: 0 }; });
+        }
+      }
+    } catch (e) {}
+    try { out.room = localStorage.getItem(ROOM_KEY) || null; } catch (e) {}
+    return out;
   }
   function persist() {
-    var payload = { v: VERSION, done: state.done, code: encodeCode(state.done) };
+    var payload = { v: 2, m: state.m, code: encodeCode(doneIds()) };
     try {
       localStorage.setItem(KEY, JSON.stringify(payload));
       storageOk = true;
     } catch (e) { storageOk = false; }
-    document.getElementById('storageNote').hidden = storageOk;
+    var note = document.getElementById('storageNote');
+    if (note) note.hidden = storageOk;
+  }
+  function saveRoom(room) {
+    try { localStorage.setItem(ROOM_KEY, room); } catch (e) {}
+  }
+  function mergeMap(map) {
+    var changed = false;
+    if (!map || typeof map !== 'object') return false;
+    Object.keys(map).forEach(function (id) {
+      if (ORDER.indexOf(id) < 0) return;
+      var inc = map[id];
+      if (!inc || typeof inc !== 'object') return;
+      var t = Number(inc.t) || 0;
+      var prev = state.m[id];
+      if (!prev || t > (Number(prev.t) || 0)) {
+        state.m[id] = { s: inc.s ? 1 : 0, t: t };
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
+  function syncNote(ok) {
+    var line = document.getElementById('syncLine');
+    var btn = document.getElementById('syncBtn');
+    if (!line) return;
+    if (!syncRoom) {
+      line.textContent = 'التزامن مقفول على الجهاز ده. لو ده جهازك، دوس مرة واحدة وهيفضل شغال.';
+      if (btn) btn.hidden = false;
+      return;
+    }
+    if (btn) btn.hidden = true;
+    line.textContent = ok === false
+      ? 'مش قادر أوصل للسيرفر دلوقتي. تقدمك محفوظ على الجهاز، وهيتزامن أول ما النت يرجع.'
+      : 'متزامن بين أجهزتك لوحدها.';
+  }
+
+  function pull() {
+    if (!syncRoom || pulling) return;
+    pulling = true;
+    fetch(SYNC_URL + '?room=' + encodeURIComponent(syncRoom) + '&_=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        pulling = false;
+        if (data && data.ok && mergeMap(data.m)) { persist(); render(); }
+        syncNote(true);
+      })
+      .catch(function () { pulling = false; syncNote(false); });
+  }
+
+  function push() {
+    if (!syncRoom) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(function () {
+      fetch(SYNC_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ room: syncRoom, m: state.m, t: Date.now() })
+      }).then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.ok && mergeMap(data.m)) { persist(); render(); }
+          syncNote(true);
+        })
+        .catch(function () { syncNote(false); });
+    }, 350);
+  }
+
+  function startSync() {
+    if (!syncRoom) {
+      syncRoom = ROOM_MAIN;
+      saveRoom(syncRoom);
+    }
+    syncNote(null);
+    pull();
+    push();
   }
 
   /* ---- dates ---- */
@@ -652,22 +756,30 @@ const DAYS = [
   }
 
   function toggle(id) {
-    var set = {};
-    state.done.forEach(function (d) { set[d] = true; });
-    if (set[id]) delete set[id]; else set[id] = true;
-    state.done = ORDER.filter(function (d) { return set[d]; });
+    var cur = !!(state.m[id] && state.m[id].s);
+    state.m[id] = { s: cur ? 0 : 1, t: Date.now() };
     persist();
     render();
+    push();
+  }
+
+  function clearAll() {
+    var t = Date.now();
+    ORDER.forEach(function (id) { state.m[id] = { s: 0, t: t }; });
+    persist();
+    render();
+    push();
   }
 
   function render() {
-    var done = state.done.length;
+    var ids = doneIds();
+    var done = ids.length;
     var left = TOTAL - done;
     var pct = Math.round((done / TOTAL) * 100);
 
     document.querySelectorAll('.day').forEach(function (b) {
       var id = b.getAttribute('data-id');
-      b.setAttribute('aria-pressed', state.done.indexOf(id) >= 0 ? 'true' : 'false');
+      b.setAttribute('aria-pressed', (state.m[id] && state.m[id].s) ? 'true' : 'false');
     });
 
     document.getElementById('statDone').textContent = ar(done);
@@ -687,7 +799,7 @@ const DAYS = [
       var cell = document.querySelector('[data-week-count="' + w + '"]');
       if (!cell) continue;
       var chunk = DAYS.slice(w * 7, w * 7 + 7);
-      var d = chunk.filter(function (day) { return state.done.indexOf(day.id) >= 0; }).length;
+      var d = chunk.filter(function (day) { return ids.indexOf(day.id) >= 0; }).length;
       cell.textContent = ar(d) + ' من ' + ar(chunk.length);
     }
 
@@ -710,10 +822,10 @@ const DAYS = [
       label.textContent = 'كل الامتحانات';
     }
 
-    document.getElementById('codeVal').textContent = encodeCode(state.done);
+    document.getElementById('codeVal').textContent = encodeCode(ids);
   }
 
-  /* ---- sheet ---- */
+  /* ---- sheet (code import only; sync needs no setup) ---- */
   var overlay = document.getElementById('overlay');
   var codeInput = document.getElementById('codeInput');
   var codeErr = document.getElementById('codeErr');
@@ -750,9 +862,13 @@ const DAYS = [
   function applyCode() {
     var parsed = decodeCode(codeInput.value);
     if (!parsed) { codeErr.hidden = false; codeInput.focus(); return false; }
-    state.done = parsed.done;
+    var t = Date.now();
+    var m = {};
+    ORDER.forEach(function (id) { m[id] = { s: parsed.done.indexOf(id) >= 0 ? 1 : 0, t: t }; });
+    state.m = m;
     persist();
     render();
+    push();
     closeSheet();
     return true;
   }
@@ -761,14 +877,18 @@ const DAYS = [
   codeInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); applyCode(); } });
   codeInput.addEventListener('input', function () { codeErr.hidden = true; });
   startFreshBtn.addEventListener('click', function () {
-    state.done = [];
-    persist();
-    render();
+    clearAll();
     closeSheet();
     toast('اتعملك كود جديد، موجود تحت');
   });
   sheetClose.addEventListener('click', closeSheet);
   document.getElementById('importBtn').addEventListener('click', function () { openSheet('import'); });
+
+  var syncBtn = document.getElementById('syncBtn');
+  if (syncBtn) syncBtn.addEventListener('click', function () {
+    startSync();
+    toast('التزامن اتفعّل على الجهاز ده');
+  });
 
   var resetBtn = document.getElementById('resetBtn');
   var resetTimer = null;
@@ -786,9 +906,7 @@ const DAYS = [
     clearTimeout(resetTimer);
     resetBtn.removeAttribute('data-armed');
     resetBtn.textContent = 'ابدأ من الأول';
-    state.done = [];
-    persist();
-    render();
+    clearAll();
     toast('التقدم اتمسح، الكود الجديد جاهز');
   });
 
@@ -802,7 +920,7 @@ const DAYS = [
     toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2200);
   }
   document.getElementById('copyBtn').addEventListener('click', function () {
-    var code = encodeCode(state.done);
+    var code = encodeCode(doneIds());
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = code;
@@ -823,17 +941,38 @@ const DAYS = [
   });
 
   /* ---- boot ---- */
-  var saved = load();
+  var saved = loadLocal();
+  state.m = saved.m;
+
+  var hashRoom = '';
+  try {
+    var mm = (location.hash || '').match(/[#&]r=([a-z0-9]{8,40})/);
+    if (mm) hashRoom = mm[1];
+  } catch (e) {}
+
+  if (hashRoom) {
+    syncRoom = hashRoom;
+    saveRoom(syncRoom);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  } else if (saved.room && /^[a-z0-9]{8,40}$/.test(saved.room)) {
+    syncRoom = saved.room;
+  } else if (saved.legacy) {
+    /* this device already used the old local-only page: it is one of his */
+    syncRoom = ROOM_MAIN;
+    saveRoom(syncRoom);
+  }
+
   buildExams();
   buildWeeks();
-  if (saved) {
-    state.done = saved;
-    persist();
-    render();
-  } else {
-    state.done = [];
-    render();
-    openSheet('first');
+  render();
+  syncNote(null);
+  if (syncRoom) {
+    pull();
+    setInterval(function () { if (document.visibilityState === 'visible') pull(); }, POLL_MS);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') pull();
+    });
+    window.addEventListener('online', function () { pull(); push(); });
   }
 })();
 </script>
